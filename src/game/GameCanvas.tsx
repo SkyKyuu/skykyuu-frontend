@@ -25,6 +25,7 @@ import { LOCAL_INPUT_CONFIG } from '@/game/input/inputConfig'
 import { LocalInputManager } from '@/game/input/LocalInputManager'
 import { createPreviewInputBindings } from '@/game/input/previewInputBindings'
 import { INDOOR_PLAYER_SPAWNS } from '@/game/player/indoorPlayerSpawns'
+import type { TechnicalPlayerView } from '@/game/player/technicalPresentation'
 import { SceneFixedStepRunner } from '@/game/scene/SceneFixedStepRunner'
 
 const PREVIEW_INPUT_BINDINGS = createPreviewInputBindings(
@@ -39,6 +40,18 @@ function GameCanvas() {
   const [ballDebugSnapshot, setBallDebugSnapshot] =
     useState<BallDebugSnapshot | null>(null)
 
+  const [technicalView, setTechnicalView] = useState<TechnicalPlayerView>('capsule')
+  const [showGuides, setShowGuides] = useState(false)
+  const [technicalError, setTechnicalError] = useState(false)
+  const requestTechnicalView = useRef<((view: TechnicalPlayerView, guides: boolean) => void) | null>(null)
+
+  const selectTechnicalView = (view: TechnicalPlayerView, guides = showGuides) => {
+    setTechnicalView(view)
+    setShowGuides(guides)
+    setTechnicalError(false)
+    requestTechnicalView.current?.(view, guides)
+  }
+
   useEffect(() => {
     const canvas = canvasRef.current
 
@@ -48,6 +61,40 @@ function GameCanvas() {
 
     const engine = new Engine(canvas, true)
     const { scene, playerRoots, ballRoot } = createGameScene(engine)
+    let destroyTechnicalView: (() => void) | undefined
+    if (import.meta.env.DEV) {
+      let generation = 0
+      let presentation: ReturnType<typeof import('@/game/player/technicalPresentation').createTechnicalPresentation> | undefined
+
+      requestTechnicalView.current = (view, guides) => {
+        const request = ++generation
+        if (view === 'capsule') {
+          presentation?.dispose()
+          return
+        }
+        void import('@/game/player/technicalPresentation').then(({ createTechnicalPresentation }) => {
+          if (request !== generation) return
+          presentation ??= createTechnicalPresentation(INDOOR_PLAYER_SPAWNS.map(({ playerId, teamSide }) => {
+            const root = playerRoots.get(playerId)
+            if (!root) throw new Error(`Missing technical player root for ${playerId}`)
+            return { root, team: teamSide }
+          }))
+          presentation.apply(view, guides)
+        }).catch((error: unknown) => {
+          if (request !== generation) return
+          presentation?.dispose()
+          setTechnicalView('capsule')
+          setTechnicalError(true)
+          console.error('Technical rig could not start. Restoring capsule view.', error)
+        })
+      }
+      destroyTechnicalView = () => {
+        ++generation
+        requestTechnicalView.current = null
+        presentation?.dispose()
+      }
+    }
+
     const inputManager = new LocalInputManager(PREVIEW_INPUT_BINDINGS)
     const runner = new SceneFixedStepRunner(INDOOR_PLAYER_SPAWNS)
     const gamepadPlayerIds = PREVIEW_INPUT_BINDINGS
@@ -214,6 +261,7 @@ function GameCanvas() {
       engine.stopRenderLoop(renderScene)
       runner.clearInput()
       inputManager.dispose()
+      destroyTechnicalView?.()
       scene.dispose()
       engine.dispose()
     }
@@ -229,6 +277,42 @@ function GameCanvas() {
       />
       <InputDebugOverlay snapshots={debugSnapshots} />
       <BallDebugOverlay snapshot={ballDebugSnapshot} />
+      {import.meta.env.DEV && (
+        <aside
+          aria-label="Technical character preview"
+          className="absolute bottom-3 right-3 z-10 rounded-lg border border-slate-600/70 bg-slate-950/90 p-3 font-mono text-xs text-slate-100"
+          onKeyDown={(event) => {
+            // Space activates the focused control without reaching the gameplay listener.
+            if (event.code === 'Space') event.stopPropagation()
+          }}
+        >
+          <div className="flex gap-2">
+            {(['capsule', 'neutral', 'ready'] as const).map((view) => (
+              <button
+                key={view}
+                type="button"
+                aria-pressed={technicalView === view}
+                className="rounded px-2 py-1 hover:bg-slate-700 aria-pressed:bg-cyan-800"
+                onClick={() => selectTechnicalView(view)}
+              >
+                {view === 'ready' ? 'Ready (diagnostic)' : view === 'neutral' ? 'Technical neutral' : 'Capsule'}
+              </button>
+            ))}
+            {technicalView !== 'capsule' && (
+              <button
+                type="button"
+                aria-pressed={showGuides}
+                className="rounded px-2 py-1 hover:bg-slate-700 aria-pressed:bg-cyan-800"
+                onClick={() => selectTechnicalView(technicalView, !showGuides)}
+              >
+                Palm guides
+              </button>
+            )}
+          </div>
+          {technicalView !== 'capsule' && <p className="mt-1 px-2 text-slate-300">Left: mint · Right: amber</p>}
+          {technicalError && <p role="status" className="mt-1 px-2 text-amber-300">Technical preview unavailable.</p>}
+        </aside>
+      )}
     </>
   )
 }
