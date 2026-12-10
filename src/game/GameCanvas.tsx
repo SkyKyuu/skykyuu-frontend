@@ -43,6 +43,7 @@ function GameCanvas() {
   const [technicalView, setTechnicalView] = useState<TechnicalPlayerView>('capsule')
   const [showGuides, setShowGuides] = useState(false)
   const [technicalError, setTechnicalError] = useState(false)
+  const diagnosticSpaceButton = useRef<HTMLButtonElement | null>(null)
   const requestTechnicalView = useRef<((view: TechnicalPlayerView, guides: boolean) => void) | null>(null)
 
   const selectTechnicalView = (view: TechnicalPlayerView, guides = showGuides) => {
@@ -117,6 +118,7 @@ function GameCanvas() {
 
     inputManager.start()
     const blurInput = () => {
+      diagnosticSpaceButton.current = null
       acceptsInput = false
       runner.clearInput()
       lastActionStep = null
@@ -281,9 +283,24 @@ function GameCanvas() {
         <aside
           aria-label="Technical character preview"
           className="absolute bottom-3 right-3 z-10 rounded-lg border border-slate-600/70 bg-slate-950/90 p-3 font-mono text-xs text-slate-100"
+          onClick={(event) => {
+            if (event.detail > 0 && event.target instanceof HTMLButtonElement) {
+              canvasRef.current?.focus({ preventScroll: true })
+            }
+          }}
           onKeyDown={(event) => {
-            // Space activates the focused control without reaching the gameplay listener.
-            if (event.code === 'Space') event.stopPropagation()
+            if (event.code !== 'Space' || !(event.target instanceof HTMLButtonElement)) return
+            if (!event.repeat) diagnosticSpaceButton.current = event.target
+            event.stopPropagation()
+          }}
+          onKeyUp={(event) => {
+            // Keep native activation for a panel press. A gameplay press still needs its release.
+            if (event.code !== 'Space' || diagnosticSpaceButton.current !== event.target) return
+            diagnosticSpaceButton.current = null
+            event.stopPropagation()
+          }}
+          onBlur={() => {
+            diagnosticSpaceButton.current = null
           }}
         >
           <div className="flex gap-2">
