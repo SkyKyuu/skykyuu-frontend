@@ -1,0 +1,21 @@
+@reference "tailwindcss";
+
+.technical-character-preview {
+  @apply absolute bottom-3 right-3 z-10 rounded-lg border border-slate-600/70 bg-slate-950/90 p-3 font-mono text-xs text-slate-100;
+}
+
+.technical-character-preview-controls {
+  @apply flex gap-2;
+}
+
+.technical-character-preview-controls button {
+  @apply rounded px-2 py-1 hover:bg-slate-700 aria-pressed:bg-cyan-800;
+}
+
+.technical-character-preview p {
+  @apply mt-1 px-2 text-slate-300;
+}
+
+.technical-character-preview p[role="status"] {
+  @apply text-amber-300;
+}
